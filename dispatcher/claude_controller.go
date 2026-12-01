@@ -19,8 +19,9 @@ type turnState int
 
 const (
 	turnIdle         turnState = iota
-	turnActive                         // agent is processing a turn
-	turnInterrupting                   // interrupt sent, waiting for result
+	turnActive                 // agent is processing a turn
+	turnInterrupting           // interrupt sent, waiting for result
+	turnClosed                 // stdin closed after the final turn; the process exits on EOF
 )
 
 // claudeController implements AgentController for Claude Code sessions using
@@ -31,7 +32,7 @@ const (
 type claudeController struct {
 	mu    sync.Mutex
 	state turnState
-	w     io.Writer // stdin pipe of the child process
+	w     io.WriteCloser // stdin pipe of the child process
 
 	// turnDone is signalled when a turn completes (result event received).
 	// Recreated each time a turn starts.
@@ -42,7 +43,7 @@ type claudeController struct {
 }
 
 // newClaudeController creates a controller wrapping the process's stdin writer.
-func newClaudeController(stdin io.Writer) *claudeController {
+func newClaudeController(stdin io.WriteCloser) *claudeController {
 	return &claudeController{
 		w:        stdin,
 		state:    turnIdle,
@@ -50,7 +51,11 @@ func newClaudeController(stdin io.Writer) *claudeController {
 	}
 }
 
-func (c *claudeController) Steerable() bool { return true }
+func (c *claudeController) Steerable() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state != turnClosed
+}
 
 // SendMessage sends a user message to the Claude session. If the agent is idle,
 // the message is written immediately. If a turn is active, the message is
@@ -100,7 +105,7 @@ func (c *claudeController) SendMessage(ctx context.Context, prompt string) error
 
 	default:
 		c.mu.Unlock()
-		return fmt.Errorf("unknown turn state")
+		return ErrNotSteerable
 	}
 }
 
@@ -110,7 +115,7 @@ func (c *claudeController) SendMessage(ctx context.Context, prompt string) error
 func (c *claudeController) Interrupt(ctx context.Context) error {
 	c.mu.Lock()
 
-	if c.state == turnIdle {
+	if c.state == turnIdle || c.state == turnClosed {
 		c.mu.Unlock()
 		return nil
 	}
@@ -153,10 +158,22 @@ func (c *claudeController) NotifyEvent(eventType string) {
 		}
 
 	case "result":
-		if c.state == turnActive || c.state == turnInterrupting {
+		switch c.state {
+		case turnInterrupting:
+			// The steer that sent the interrupt delivers the next prompt.
 			c.state = turnIdle
 			close(c.turnDone)
 			c.drainPending()
+		case turnActive:
+			close(c.turnDone)
+			if c.pendingPrompt != "" {
+				c.state = turnIdle
+				c.drainPending()
+				return
+			}
+			// Claude in stream-json input mode waits for more input until EOF.
+			c.state = turnClosed
+			_ = c.w.Close()
 		}
 	}
 }
@@ -231,9 +248,9 @@ type streamJSONMessageContent struct {
 }
 
 type streamJSONControlRequest struct {
-	Type      string                      `json:"type"`
-	RequestID string                      `json:"request_id"`
-	Request   streamJSONInterruptRequest  `json:"request"`
+	Type      string                     `json:"type"`
+	RequestID string                     `json:"request_id"`
+	Request   streamJSONInterruptRequest `json:"request"`
 }
 
 type streamJSONInterruptRequest struct {

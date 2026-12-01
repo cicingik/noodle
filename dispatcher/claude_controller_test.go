@@ -12,14 +12,14 @@ import (
 )
 
 func TestClaudeControllerSteerableReturnsTrue(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
+	ctrl := newClaudeController(&stdinBuffer{})
 	if !ctrl.Steerable() {
 		t.Fatal("Steerable() = false, want true")
 	}
 }
 
 func TestClaudeControllerSendMessageWritesJSONWhenIdle(t *testing.T) {
-	var buf bytes.Buffer
+	var buf stdinBuffer
 	ctrl := newClaudeController(&buf)
 
 	if err := ctrl.SendMessage(context.Background(), "hello world"); err != nil {
@@ -43,7 +43,7 @@ func TestClaudeControllerSendMessageWritesJSONWhenIdle(t *testing.T) {
 }
 
 func TestClaudeControllerSendMessageWritesNewlineTerminated(t *testing.T) {
-	var buf bytes.Buffer
+	var buf stdinBuffer
 	ctrl := newClaudeController(&buf)
 
 	if err := ctrl.SendMessage(context.Background(), "test"); err != nil {
@@ -56,7 +56,7 @@ func TestClaudeControllerSendMessageWritesNewlineTerminated(t *testing.T) {
 }
 
 func TestClaudeControllerSendMessageTransitionsToActive(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
+	ctrl := newClaudeController(&stdinBuffer{})
 
 	if err := ctrl.SendMessage(context.Background(), "go"); err != nil {
 		t.Fatalf("SendMessage: %v", err)
@@ -72,7 +72,7 @@ func TestClaudeControllerSendMessageTransitionsToActive(t *testing.T) {
 }
 
 func TestClaudeControllerInterruptWritesControlRequest(t *testing.T) {
-	var buf bytes.Buffer
+	var buf stdinBuffer
 	ctrl := newClaudeController(&buf)
 
 	// Put controller into active state.
@@ -115,7 +115,7 @@ func TestClaudeControllerInterruptWritesControlRequest(t *testing.T) {
 }
 
 func TestClaudeControllerInterruptTimesOut(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
+	ctrl := newClaudeController(&stdinBuffer{})
 
 	// Put controller into active state with a turnDone that never closes.
 	ctrl.mu.Lock()
@@ -138,7 +138,7 @@ func TestClaudeControllerInterruptTimesOut(t *testing.T) {
 }
 
 func TestClaudeControllerInterruptWhenIdleIsNoop(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
+	ctrl := newClaudeController(&stdinBuffer{})
 
 	if err := ctrl.Interrupt(context.Background()); err != nil {
 		t.Fatalf("Interrupt on idle controller: %v", err)
@@ -146,7 +146,7 @@ func TestClaudeControllerInterruptWhenIdleIsNoop(t *testing.T) {
 }
 
 func TestClaudeControllerNotifyEventInitTransitionsToActive(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
+	ctrl := newClaudeController(&stdinBuffer{})
 
 	ctrl.NotifyEvent("init")
 
@@ -159,28 +159,66 @@ func TestClaudeControllerNotifyEventInitTransitionsToActive(t *testing.T) {
 	}
 }
 
-func TestClaudeControllerNotifyEventResultTransitionsToIdle(t *testing.T) {
-	ctrl := newClaudeController(&bytes.Buffer{})
-
-	// Start active.
-	ctrl.mu.Lock()
-	ctrl.state = turnActive
-	ctrl.turnDone = make(chan struct{})
-	ctrl.mu.Unlock()
+func TestClaudeControllerResultClosesStdinAfterFinalTurn(t *testing.T) {
+	stdin := &stdinBuffer{}
+	ctrl := newClaudeController(stdin)
+	if err := ctrl.SendMessage(context.Background(), "go"); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
 
 	ctrl.NotifyEvent("result")
 
-	ctrl.mu.Lock()
-	state := ctrl.state
-	ctrl.mu.Unlock()
-
-	if state != turnIdle {
-		t.Fatalf("state = %d after result, want turnIdle (%d)", state, turnIdle)
+	if !stdin.closed {
+		t.Fatal("stdin still open after the final turn")
+	}
+	if ctrl.Steerable() {
+		t.Fatal("controller still steerable after stdin closed")
+	}
+	if err := ctrl.SendMessage(context.Background(), "late"); !errors.Is(err, ErrNotSteerable) {
+		t.Fatalf("SendMessage after close = %v, want ErrNotSteerable", err)
 	}
 }
 
+func TestClaudeControllerResultAfterInterruptKeepsStdinOpen(t *testing.T) {
+	stdin := &stdinBuffer{}
+	ctrl := newClaudeController(stdin)
+	if err := ctrl.SendMessage(context.Background(), "go"); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+
+	interrupted := make(chan error, 1)
+	go func() { interrupted <- ctrl.Interrupt(context.Background()) }()
+	waitForState(t, ctrl, turnInterrupting)
+	ctrl.NotifyEvent("result")
+	if err := <-interrupted; err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+
+	if stdin.closed {
+		t.Fatal("stdin closed before the steer prompt was sent")
+	}
+	if err := ctrl.SendMessage(context.Background(), "steer"); err != nil {
+		t.Fatalf("SendMessage after interrupt: %v", err)
+	}
+}
+
+func waitForState(t *testing.T, ctrl *claudeController, want turnState) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctrl.mu.Lock()
+		state := ctrl.state
+		ctrl.mu.Unlock()
+		if state == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("controller never reached state %d", want)
+}
+
 func TestClaudeControllerSendMessageQueuesWhenActive(t *testing.T) {
-	var buf bytes.Buffer
+	var buf stdinBuffer
 	ctrl := newClaudeController(&buf)
 
 	// Send first message to become active.
@@ -275,7 +313,7 @@ func TestProcessSessionControllerReturnsNoopWithoutController(t *testing.T) {
 }
 
 func TestProcessSessionControllerReturnsClaudeController(t *testing.T) {
-	cc := newClaudeController(&bytes.Buffer{})
+	cc := newClaudeController(&stdinBuffer{})
 	session := &processSession{controller: cc}
 	ctrl := session.Controller()
 	if !ctrl.Steerable() {
@@ -304,6 +342,17 @@ func TestReplaceFlagRemovesOldAndAppendsNew(t *testing.T) {
 	}
 }
 
+// stdinBuffer records writes and whether the controller closed stdin.
+type stdinBuffer struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (b *stdinBuffer) Close() error {
+	b.closed = true
+	return nil
+}
+
 // safeBuffer is a concurrency-safe bytes.Buffer for tests.
 type safeBuffer struct {
 	mu  sync.Mutex
@@ -315,3 +364,5 @@ func (b *safeBuffer) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	return b.buf.Write(p)
 }
+
+func (b *safeBuffer) Close() error { return nil }

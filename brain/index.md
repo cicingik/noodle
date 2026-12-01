@@ -27,6 +27,7 @@
 - [[codebase/adopted-session-reconciliation]]
 - [[codebase/backlog-sync-parse-errors-are-recoverable-warnings]]
 - [[codebase/claude-code-ndjson-protocol]]
+- [[codebase/claude-stream-json-stdin-eof]]
 - [[codebase/claude-print-flag-gotchas]]
 - [[codebase/claude-subprocess-spawn-patterns]]
 - [[codebase/codex-temp-gomodcache-can-break-go-resolution]]
