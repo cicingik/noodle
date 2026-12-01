@@ -1,6 +1,7 @@
 ---
-priority: [115, 84, 88, 90, 118, 116, 117, 110, 96, 101, 100, 86, 111, 85, 69]
+priority: [120, 121, 122, 123, 124, 125, 115, 84, 88, 90, 118, 116, 117, 110, 96, 101, 100, 86, 111, 85, 69]
 # Priority notes:
+#   120-125 bug-hunt fixes (2026-12-01) — verified bugs that lose work or hang sessions; see docs/findings/noodle-bug-hunt-2026-12-01.md
 #    codebase simplification program — root-cause-first execution of full audit
 #    deterministic completion detection — replace fragile completion heuristics
 #   115 canonical-state convergence — finish the migration and delete duplicated loop lifecycle logic
@@ -21,9 +22,20 @@ priority: [115, 84, 88, 90, 118, 116, 117, 110, 96, 101, 100, 86, 111, 85, 69]
 
 # Todos
 
-<!-- next-id: 120 -->
+<!-- next-id: 126 -->
 <!-- completed todos live in archive/completed_todos.md -->
 <!-- completed plans live in archive/plans/ -->
+
+## Bugs
+
+Full verified list and repro tests: `docs/findings/noodle-bug-hunt-2026-12-01.md`.
+
+120. [ ] Close Claude stdin when the final turn ends in an error result — `is_error` results (max turns, budget cap, API error) parse as canonical `error`, so the controller never closes stdin and the monitor never reaps the session; the parser must mark the turn end explicitly because `error` also appears mid-turn (`parse/claude.go:78,130,176`). Repro `TestBughuntControllerStuckAfterErrorResult`.
+121. [ ] Stop `worktree merge` from deleting uncommitted worktree changes — it stashes, rebases, pops, merges, then `worktree remove --force` (`worktree/commands_merge.go:57-80`). Repro `TestReproMergeDestroysUncommittedChanges`.
+122. [ ] Read all of a session's stdout before `cmd.Wait()` — Wait closes the pipe on exit and drops a trailing `result`, so a successful session is marked failed (`dispatcher/process.go:70,112`). Repros `TestBughuntStdoutLostAfterExit`, `TestBughuntFinalResultLostWhenReaderLags`.
+123. [ ] Serialize server control-command appends with the loop's truncate — the server appends to `control.ndjson` without `control.lock`, so acknowledged commands are wiped (`server/server.go:323`, `loop/control.go:95-112`). Repro `TestBugHuntControlCommandConcurrentAppendLoss`.
+124. [ ] Don't remove an order while its cook runs — `skip`, steering an idle scheduler, and orders-validation recovery drop the order, and the cook's completion then exits `Loop.Run` with "canonical order missing" after merging (`loop/pending_review.go:203`). Repros `TestBugHuntSkipWhileCookingCrashesCycleOnCompletion`, `TestBugHuntSteerScheduleWhileCookRunningCrashesCycleOnCompletion`.
+125. [ ] Reject a duplicate `enqueue` ID instead of letting recovery replace the whole queue with a schedule order (`loop/control_orders.go:57`). Repro `TestBugHuntDuplicateEnqueueWipesWholeQueue`.
 
 ## Onboarding & Getting Started
 
