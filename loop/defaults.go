@@ -74,6 +74,7 @@ func defaultDependencies(projectDir, runtimeDir, noodleBin string, cfg config.Co
 	if wtApp != nil {
 		wtApp.CmdPrefix = "noodle worktree"
 		wtApp.Quiet = true
+		wtApp.PinIntegrationBranch() // the branch checked out at start, for this loop's lifetime
 		wt = wtApp
 	} else {
 		wt = noOpWorktree{}

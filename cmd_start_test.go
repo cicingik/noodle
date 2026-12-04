@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -207,5 +208,36 @@ func TestOpenBrowserClassifiesBestEffortAsWarningOnly(t *testing.T) {
 	}
 	if !strings.Contains(envelope.Error(), "display unavailable") {
 		t.Fatalf("error = %q, want launch failure details", envelope.Error())
+	}
+}
+
+func TestRunStartRefusesRepoWithoutCommits(t *testing.T) {
+	projectDir := t.TempDir()
+	if out, err := exec.Command("git", "-C", projectDir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	originalDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(projectDir); err != nil {
+		t.Fatalf("chdir project dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(originalDir) })
+
+	loopCreated := false
+	originalFactory := newStartRuntimeLoop
+	newStartRuntimeLoop = func(_ string, _ string, _ config.Config, _ loop.Dependencies) startRuntimeLoop {
+		loopCreated = true
+		return &fakeStartLoop{}
+	}
+	t.Cleanup(func() { newStartRuntimeLoop = originalFactory })
+
+	err = runStart(context.Background(), &App{Config: config.DefaultConfig()}, startOptions{once: true})
+	if err == nil || !strings.Contains(err.Error(), "no commits yet") {
+		t.Fatalf("error = %v, want a no-commits refusal", err)
+	}
+	if loopCreated {
+		t.Fatal("loop should not be created in a repo without commits")
 	}
 }

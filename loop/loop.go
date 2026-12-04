@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -406,7 +407,7 @@ func (l *Loop) runOnce(ctx context.Context) error {
 func (l *Loop) forwardRuntimeWatcher(
 	ctx context.Context,
 	events <-chan fsnotify.Event,
-	errors <-chan error,
+	watchErrors <-chan error,
 	cycleTrigger chan<- struct{},
 	watchErr chan<- error,
 ) {
@@ -421,11 +422,16 @@ func (l *Loop) forwardRuntimeWatcher(
 			if shouldTriggerRuntimeCycle(ev.Name) {
 				enqueueRuntimeCycle(cycleTrigger)
 			}
-		case err, ok := <-errors:
+		case err, ok := <-watchErrors:
 			if !ok {
 				return
 			}
 			if err == nil {
+				continue
+			}
+			if errors.Is(err, fsnotify.ErrEventOverflow) {
+				// Dropped events only mean a trigger may have been missed.
+				enqueueRuntimeCycle(cycleTrigger)
 				continue
 			}
 			select {
@@ -446,7 +452,9 @@ func enqueueRuntimeCycle(ch chan<- struct{}) {
 
 func shouldTriggerRuntimeCycle(path string) bool {
 	switch filepath.Base(path) {
-	case "orders.json", "orders-next.json", "control.ndjson":
+	// Only files written from outside the loop: the loop rewrites orders.json
+	// every cycle, so watching it would retrigger the loop forever.
+	case "orders-next.json", "control.ndjson":
 		return true
 	default:
 		return false

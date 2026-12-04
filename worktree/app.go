@@ -29,11 +29,17 @@ func (a *App) cmdName() string {
 	return "worktree"
 }
 
-// integrationBranch returns the branch that worktrees merge into.
-// Priority: explicit IntegrationBranch field > git remote HEAD > "main".
+// integrationBranch returns the branch that worktrees start from and merge into: the
+// pinned IntegrationBranch, else the branch checked out in the primary checkout (where
+// Merge runs), else the discovered base branch when HEAD is detached. The remote's default
+// branch is not used: a user working on a feature branch wants stages merged back into it.
 func (a *App) integrationBranch() string {
 	if a.IntegrationBranch != "" {
 		return a.IntegrationBranch
+	}
+	name, err := gitOutput(a.Root, "symbolic-ref", "--short", "HEAD")
+	if err == nil && name != "" && !strings.HasPrefix(name, "-") {
+		return name
 	}
 	return discoverBaseBranch(a.Root)
 }
@@ -153,13 +159,37 @@ func (a *App) gitRunWithDetails(args ...string) error {
 	return nil
 }
 
-// assertRootClean returns an error if the root checkout has uncommitted changes
-// (staged or unstaged). This prevents merges from incorporating unintended state.
-func (a *App) assertRootClean() error {
-	unstaged := a.git("diff", "--quiet").Run() != nil
-	staged := a.git("diff", "--cached", "--quiet").Run() != nil
-	if unstaged || staged {
-		return fmt.Errorf("root checkout has uncommitted changes — commit or stash before merging")
+// assertRootClean refuses a merge of branch that would mix in uncommitted work from the root
+// checkout: anything staged (it would land in the merge commit), or an unstaged edit to a
+// file the branch changes. Unstaged edits to other files, like a todo added while a stage
+// ran, stay as they are and don't block the merge.
+func (a *App) assertRootClean(branch string) error {
+	if a.git("diff", "--cached", "--quiet").Run() != nil {
+		return fmt.Errorf("root checkout has staged changes — commit or unstage them before merging")
+	}
+	dirty, err := a.gitOutput("diff", "--name-only")
+	if err != nil {
+		return fmt.Errorf("list uncommitted changes: %w", err)
+	}
+	if dirty == "" {
+		return nil
+	}
+	changed, err := a.gitOutput("diff", "--name-only", "--no-renames", "HEAD..."+branch)
+	if err != nil {
+		return fmt.Errorf("list files changed by %s: %w", branch, err)
+	}
+	touched := map[string]bool{}
+	for _, f := range strings.Split(changed, "\n") {
+		touched[f] = true
+	}
+	var clash []string
+	for _, f := range strings.Split(dirty, "\n") {
+		if touched[f] {
+			clash = append(clash, f)
+		}
+	}
+	if len(clash) > 0 {
+		return fmt.Errorf("root checkout has uncommitted changes to %s, which %s also changes — commit or stash them before merging", strings.Join(clash, ", "), branch)
 	}
 	return nil
 }
@@ -443,4 +473,11 @@ func (a *App) printf(format string, args ...any) {
 		return
 	}
 	fmt.Fprintf(a.stdout(), format, args...)
+}
+
+// PinIntegrationBranch fixes the integration branch to what it resolves to now, so a
+// checkout in the primary checkout mid-run moves neither where stages start nor where
+// they merge.
+func (a *App) PinIntegrationBranch() {
+	a.IntegrationBranch = a.integrationBranch()
 }

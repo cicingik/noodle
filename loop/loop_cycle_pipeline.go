@@ -37,7 +37,7 @@ func (l *Loop) mergeOrdersNext() (mergeResult, error) {
 	if err != nil {
 		return mergeResult{}, err
 	}
-	return consumeOrdersNext(l.deps.OrdersNextFile, orders)
+	return consumeOrdersNext(l.deps.OrdersNextFile, orders, l.registry, l.config)
 }
 
 // handlePromotionResult processes the side effects of an orders-next

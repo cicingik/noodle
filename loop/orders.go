@@ -299,7 +299,7 @@ type mergeResult struct {
 // re-promotes idempotently — duplicate order IDs across the two files are
 // skipped (not rejected), except when replacing a failed order with a new
 // active proposal for explicit restart.
-func consumeOrdersNext(nextPath string, existing OrdersFile) (mergeResult, error) {
+func consumeOrdersNext(nextPath string, existing OrdersFile, reg taskreg.Registry, cfg config.Config) (mergeResult, error) {
 	nextData, err := os.ReadFile(nextPath)
 	if os.IsNotExist(err) {
 		return mergeResult{}, nil
@@ -322,6 +322,9 @@ func consumeOrdersNext(nextPath string, existing OrdersFile) (mergeResult, error
 		cause := fmt.Errorf("invalid orders-next.json (renamed to .bad): %w", err)
 		return mergeResult{}, ordersNextRejectedError{cause: cause}
 	}
+	// The scheduler may leave provider and model to the routing defaults, which orders.json
+	// already has filled in. Fill them here too, or an unchanged stage reads as a new one.
+	incoming, _ = ApplyOrderRoutingDefaults(incoming, reg, cfg)
 
 	emptyPromotion := len(incoming.Orders) == 0
 
@@ -380,7 +383,9 @@ func mergeAmendedActiveOrder(existing Order, incoming Order) (Order, bool) {
 	completedPrefix := slices.Clone(existing.Stages[:currentIndex])
 	matchIndex := firstMatchingStageIndex(incoming.Stages, *currentStage)
 	if matchIndex >= 0 {
-		merged.Stages = append(completedPrefix, *currentStage)
+		current := incoming.Stages[matchIndex] // the new wording, for any later attempt
+		current.Status = currentStage.Status
+		merged.Stages = append(completedPrefix, current)
 		merged.Stages = append(merged.Stages, incoming.Stages[matchIndex+1:]...)
 	} else {
 		sharedPrefix := matchingPrefixLen(existing.Stages[:currentIndex], incoming.Stages)
@@ -418,10 +423,12 @@ func matchingPrefixLen(existingPrefix []Stage, incoming []Stage) int {
 	return limit
 }
 
+// sameStageDefinition reports whether two stages do the same work: same task, skill, agent
+// and runtime. Wording (prompt, extra prompt, extra) is left out, because the scheduler
+// rewrites it on every run, and a running stage must not be killed for that.
 func sameStageDefinition(a Stage, b Stage) bool {
-	a.Status = ""
-	b.Status = ""
-	return reflect.DeepEqual(a, b)
+	return a.TaskKey == b.TaskKey && a.Skill == b.Skill && a.Provider == b.Provider &&
+		a.Model == b.Model && a.Runtime == b.Runtime && a.Group == b.Group
 }
 
 // NormalizeAndValidateOrders delegates to orderx.

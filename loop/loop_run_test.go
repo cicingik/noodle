@@ -17,7 +17,7 @@ func TestShouldTriggerRuntimeCycle(t *testing.T) {
 		path string
 		want bool
 	}{
-		{path: "/tmp/orders.json", want: true},
+		{path: "/tmp/orders.json", want: false},
 		{path: "/tmp/orders-next.json", want: true},
 		{path: "/tmp/control.ndjson", want: true},
 		{path: "/tmp/status.json", want: false},
@@ -52,7 +52,7 @@ func TestForwardRuntimeWatcherCoalescesRelevantEvents(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	events <- fsnotify.Event{Name: "/tmp/orders.json"}
+	events <- fsnotify.Event{Name: "/tmp/orders-next.json"}
 	waitForTriggerBuffer(t, cycleTrigger, 1)
 
 	events <- fsnotify.Event{Name: "/tmp/control.ndjson"}
@@ -124,18 +124,44 @@ func TestForwardRuntimeWatcherForwardsErrors(t *testing.T) {
 	l := &Loop{}
 	go l.forwardRuntimeWatcher(ctx, events, watchErrors, cycleTrigger, forwardedErrors)
 
-	watchErrors <- errors.New("queue or buffer overflow")
+	watchErrors <- errors.New("inotify read failed")
 
 	select {
 	case err := <-forwardedErrors:
-		if err == nil {
-			t.Fatal("expected forwarded watcher error")
-		}
-		if !strings.Contains(err.Error(), "watch runtime directory: queue or buffer overflow") {
-			t.Fatalf("forwarded watcher error = %q", err)
+		if err == nil || !strings.Contains(err.Error(), "watch runtime directory: inotify read failed") {
+			t.Fatalf("forwarded watcher error = %v", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for forwarded watcher error")
+	}
+}
+
+func TestForwardRuntimeWatcherOverflowTriggersCycle(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	events := make(chan fsnotify.Event)
+	watchErrors := make(chan error, 1)
+	cycleTrigger := make(chan struct{}, 1)
+	forwardedErrors := make(chan error, 1)
+
+	l := &Loop{}
+	go l.forwardRuntimeWatcher(ctx, events, watchErrors, cycleTrigger, forwardedErrors)
+
+	watchErrors <- fsnotify.ErrEventOverflow
+	waitForTriggerBuffer(t, cycleTrigger, 1)
+
+	// The watcher keeps running: a later control event is still forwarded.
+	<-cycleTrigger
+	events <- fsnotify.Event{Name: "/tmp/control.ndjson", Op: fsnotify.Write}
+	waitForTriggerBuffer(t, cycleTrigger, 1)
+
+	select {
+	case err := <-forwardedErrors:
+		t.Fatalf("overflow was treated as fatal: %v", err)
+	default:
 	}
 }
 
