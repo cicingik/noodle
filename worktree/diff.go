@@ -60,6 +60,18 @@ func discoverBaseBranch(repoPath string) string {
 	return "main"
 }
 
+// HasNoCommits reports whether repoPath is a git repository whose checked-out branch
+// has no commits yet. Stage worktrees branch from that commit and merge back into it,
+// so Noodle can't run there. A directory outside git reports false: it runs without
+// worktrees.
+func HasNoCommits(repoPath string) bool {
+	if _, err := gitOutput(repoPath, "rev-parse", "--git-dir"); err != nil {
+		return false
+	}
+	_, err := gitOutput(repoPath, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	return err != nil
+}
+
 func gitOutput(repoPath string, args ...string) (string, error) {
 	full := append([]string{"-C", repoPath}, args...)
 	cmd := exec.Command("git", full...)

@@ -41,7 +41,7 @@ func (a *App) Merge(name string, opts ...MergeOpts) error {
 		return fmt.Errorf("not on %s branch (on '%s'). Run: git checkout %s", base, branch, base)
 	}
 
-	if err := a.assertRootClean(); err != nil {
+	if err := a.assertRootClean(mergeBranch); err != nil {
 		return err
 	}
 
@@ -65,11 +65,12 @@ func (a *App) Merge(name string, opts ...MergeOpts) error {
 
 	a.info(fmt.Sprintf("Rebasing %s onto %s...", name, base))
 	if err := a.git("-C", wtPath, "rebase", base).Run(); err != nil {
+		conflict := a.hasMergeConflicts(wtPath)
+		_ = a.git("-C", wtPath, "rebase", "--abort").Run() // never leave the stage mid-rebase
 		if stashed {
-			_ = a.git("-C", wtPath, "rebase", "--abort").Run()
 			_ = a.git("-C", wtPath, "stash", "pop", "--quiet").Run()
 		}
-		if a.hasMergeConflicts(wtPath) {
+		if conflict {
 			return &MergeConflictError{Branch: mergeBranch, Err: err}
 		}
 		return fmt.Errorf("rebase failed — resolve conflicts manually in %s", wtPath)
@@ -114,16 +115,15 @@ func (a *App) MergeRemoteBranch(branch string) error {
 	if current != base {
 		return fmt.Errorf("not on %s branch (on '%s'). Run: git checkout %s", base, current, base)
 	}
-	if err := a.assertRootClean(); err != nil {
-		return err
-	}
-
 	a.info(fmt.Sprintf("Fetching remote branch %s...", branch))
 	if err := a.gitRun("fetch", "origin", branch); err != nil {
 		return fmt.Errorf("fetch remote branch %s: %w", branch, err)
 	}
 
 	mergeRef := "origin/" + branch
+	if err := a.assertRootClean(mergeRef); err != nil {
+		return err
+	}
 	a.info(fmt.Sprintf("Merging %s into %s...", mergeRef, base))
 	if err := a.gitRun("merge", mergeRef); err != nil {
 		if a.hasMergeConflicts(a.Root) {

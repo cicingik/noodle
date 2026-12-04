@@ -3,6 +3,7 @@ package loop
 import (
 	"encoding/json"
 	"errors"
+	"github.com/fsnotify/fsnotify"
 	"os"
 	"path/filepath"
 	"strings"
@@ -912,5 +913,56 @@ func TestFailedOrderRequiresRequeueBeforeDispatch(t *testing.T) {
 	candidates = dispatchableStages(orders, nil, nil, nil)
 	if len(candidates) != 1 {
 		t.Fatalf("candidates = %d, want 1 after requeue", len(candidates))
+	}
+}
+
+func TestProcessControlCommandsLeavesEmptyControlFileUntouched(t *testing.T) {
+	projectDir := t.TempDir()
+	runtimeDir := filepath.Join(projectDir, ".noodle")
+	ordersPath := filepath.Join(runtimeDir, "orders.json")
+	if err := writeOrdersAtomic(ordersPath, OrdersFile{Orders: []Order{}}); err != nil {
+		t.Fatalf("write orders: %v", err)
+	}
+	l := New(projectDir, "noodle", config.DefaultConfig(), Dependencies{
+		Runtimes:   map[string]loopruntime.Runtime{"process": newMockRuntime()},
+		Worktree:   &fakeWorktree{},
+		Adapter:    &fakeAdapterRunner{},
+		Mise:       &fakeMise{},
+		Monitor:    fakeMonitor{},
+		Registry:   testLoopRegistry(),
+		Now:        time.Now,
+		OrdersFile: ordersPath,
+	})
+	controlPath := filepath.Join(runtimeDir, "control.ndjson")
+	if err := os.WriteFile(controlPath, nil, 0o644); err != nil {
+		t.Fatalf("write control: %v", err)
+	}
+
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatalf("new watcher: %v", err)
+	}
+	defer watcher.Close()
+	if err := watcher.Add(runtimeDir); err != nil {
+		t.Fatalf("watch runtime dir: %v", err)
+	}
+
+	// The loop's watcher triggers a cycle on control.ndjson events, so a cycle
+	// that rewrites an empty control file would retrigger itself forever.
+	if err := l.processControlCommands(); err != nil {
+		t.Fatalf("processControlCommands: %v", err)
+	}
+	deadline := time.After(200 * time.Millisecond)
+	for {
+		select {
+		case ev := <-watcher.Events:
+			if filepath.Base(ev.Name) == "control.ndjson" {
+				t.Fatalf("empty control file was rewritten: %v", ev)
+			}
+		case err := <-watcher.Errors:
+			t.Fatalf("watcher error: %v", err)
+		case <-deadline:
+			return
+		}
 	}
 }
