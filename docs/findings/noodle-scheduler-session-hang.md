@@ -1,9 +1,11 @@
 # Finding: Noodle scheduler session never exits, blocks new orders
 
 Reported: 2026-12-01 (engineer agent, via Telegram). Owner: Noodle maintainers (not nimbus code).
-Status: fixed in Noodle on branch `fix/scheduler-stdin-hang` (commits 377aadf, 45d1421). Cause was A.
+Status: cause fixed on `main` (b7d1f48, 50c4e71, merged 2026-12-04; not pushed). Cause was A.
 Noodle never closed Claude's stdin, and Claude in stream-json input mode exits only on stdin EOF.
 The controller now closes stdin after the final turn. No change is needed on our side.
+Still open: the two defense-in-depth fixes below (end on final result with a kill timeout, flag stale
+heartbeats). Without them, a session that hangs for another reason still blocks scheduling silently.
 
 ## Symptom
 New todos are not scheduled. Todo #1 (added 11:51) was not picked up until Noodle was restarted at 12:28.
