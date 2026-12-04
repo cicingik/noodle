@@ -33,7 +33,7 @@ func consumeOrdersNextAndPersist(t *testing.T, nextPath, ordersPath string) merg
 	if err != nil {
 		t.Fatalf("read existing orders: %v", err)
 	}
-	result, err := consumeOrdersNext(nextPath, existing)
+	result, err := consumeOrdersNext(nextPath, existing, taskreg.Registry{}, config.Config{})
 	if err != nil {
 		t.Fatalf("consumeOrdersNext: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestConsumeOrdersNextMissingReturnsNoop(t *testing.T) {
 	dir := t.TempDir()
 	nextPath := filepath.Join(dir, "orders-next.json")
 
-	result, err := consumeOrdersNext(nextPath, orderx.OrdersFile{})
+	result, err := consumeOrdersNext(nextPath, orderx.OrdersFile{}, taskreg.Registry{}, config.Config{})
 	if err != nil {
 		t.Fatalf("consumeOrdersNext: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestConsumeOrdersNextInvalidNextJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := consumeOrdersNext(nextPath, orderx.OrdersFile{})
+	result, err := consumeOrdersNext(nextPath, orderx.OrdersFile{}, taskreg.Registry{}, config.Config{})
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
@@ -1097,5 +1097,37 @@ func TestOrdersFileCloneRoundTrip(t *testing.T) {
 	}
 	if string(s.Extra["key"]) != `"value"` {
 		t.Errorf("Extra lost in clone round-trip")
+	}
+}
+
+// The scheduler leaves provider and model to the routing defaults, while the running order
+// in orders.json already has them filled in. Re-scheduling that order must keep its running
+// stage, or the loop kills the stage and the next schedule run kills its retry.
+func TestConsumeOrdersNextRescheduleOnRoutingDefaultsKeepsRunningStage(t *testing.T) {
+	dir := t.TempDir()
+	nextPath := filepath.Join(dir, "orders-next.json")
+	cfg := config.Config{}
+	cfg.Routing.Defaults.Provider = "claude"
+	cfg.Routing.Defaults.Model = "claude-opus-5-5"
+	existing := orderx.OrdersFile{Orders: []orderx.Order{{
+		ID: "2", Title: "Cron", Status: orderx.OrderStatusActive,
+		Stages: []orderx.Stage{
+			{TaskKey: "execute", Skill: "execute", Provider: "claude", Model: "claude-opus-5-5", Runtime: "process", Status: orderx.StageStatusActive},
+			{TaskKey: "qa", Skill: "qa", Provider: "claude", Model: "claude-opus-5-5", Runtime: "process", Status: orderx.StageStatusPending},
+		},
+	}}}
+	writeCompactOrders(t, nextPath, orderx.CompactOrdersFile{Orders: []orderx.CompactOrder{{
+		ID: "2", Title: "Cron", Stages: []orderx.CompactStage{
+			{Do: "execute", Runtime: "process"},
+			{Do: "qa", Runtime: "process"},
+		},
+	}}})
+
+	result, err := consumeOrdersNext(nextPath, existing, taskreg.Registry{}, cfg)
+	if err != nil {
+		t.Fatalf("consumeOrdersNext: %v", err)
+	}
+	if got := result.Orders.Orders[0].Stages[0].Status; got != orderx.StageStatusActive {
+		t.Fatalf("running execute stage status = %q, want %q", got, orderx.StageStatusActive)
 	}
 }

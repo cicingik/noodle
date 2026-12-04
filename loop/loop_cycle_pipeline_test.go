@@ -52,7 +52,7 @@ func TestCancelSupersededActiveCooksCancelsChangedStage(t *testing.T) {
 			ID:     "97",
 			Status: OrderStatusActive,
 			Stages: []Stage{
-				{TaskKey: "execute", Prompt: "new prompt", Provider: "codex", Model: "gpt-5.4", Status: StageStatusPending},
+				{TaskKey: "execute", Prompt: "old prompt", Provider: "codex", Model: "gpt-5.5", Status: StageStatusPending}, // a different model is real work
 				{TaskKey: "adversarial-review", Provider: "claude", Model: "claude-opus-4-6", Status: StageStatusPending},
 			},
 		}},

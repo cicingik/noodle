@@ -99,6 +99,9 @@ func (l *Loop) processControlCommands() error {
 		}
 		return fmt.Errorf("read control file: %w", err)
 	}
+	if len(data) == 0 {
+		return nil // truncating an empty file still fires a watcher event and retriggers the loop
+	}
 
 	acks := l.processControlLines(data)
 	if l.TestControlAckBarrier != nil {

@@ -23,6 +23,7 @@ import (
 	"github.com/poteto/noodle/internal/statever"
 	"github.com/poteto/noodle/loop"
 	"github.com/poteto/noodle/server"
+	"github.com/poteto/noodle/worktree"
 	"github.com/spf13/cobra"
 )
 
@@ -62,6 +63,9 @@ func runStart(ctx context.Context, app *App, opts startOptions) error {
 	cwd, err := app.ProjectDir()
 	if err != nil {
 		return err
+	}
+	if worktree.HasNoCommits(cwd) {
+		return fmt.Errorf("%s has no commits yet: make an initial commit, then start Noodle (each stage branches from it and merges back into it)", cwd)
 	}
 	noodleBin, err := app.NoodleBinaryPath()
 	if err != nil {

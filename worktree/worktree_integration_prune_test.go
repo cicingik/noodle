@@ -29,7 +29,7 @@ func TestIntegrationBranchFallsBackToMain(t *testing.T) {
 	}
 }
 
-func TestIntegrationBranchAutoDiscovery(t *testing.T) {
+func TestIntegrationBranchIgnoresRemoteDefault(t *testing.T) {
 	t.Parallel()
 	skipWorktreeIntegrationShort(t)
 
@@ -54,8 +54,8 @@ func TestIntegrationBranchAutoDiscovery(t *testing.T) {
 
 	app := &App{Root: dir}
 	got := app.integrationBranch()
-	if got != "develop" {
-		t.Errorf("integrationBranch() = %q, want %q (auto-discovered from remote HEAD)", got, "develop")
+	if got != "main" {
+		t.Errorf("integrationBranch() = %q, want the checked-out %q, not the remote's default develop", got, "main")
 	}
 }
 
