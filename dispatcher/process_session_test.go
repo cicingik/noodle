@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -600,4 +601,49 @@ func marshalCanonical(t *testing.T, ce parse.CanonicalEvent) []byte {
 		t.Fatalf("marshal canonical: %v", err)
 	}
 	return data
+}
+
+// fakeClaudeScript answers each stream-json user message with a result and,
+// like the real CLI in --input-format stream-json mode, exits only on stdin EOF.
+const fakeClaudeScript = `while IFS= read -r line; do
+  printf '%s\n' '{"type":"system","subtype":"init","session_id":"s"}'
+  printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}'
+done`
+
+func TestProcessSessionClaudeExitsAfterTurnCompletes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires sh")
+	}
+	process, err := StartProcess(exec.Command("sh", "-c", fakeClaudeScript))
+	if err != nil {
+		t.Fatalf("StartProcess: %v", err)
+	}
+	t.Cleanup(func() { _ = process.ForceKill() })
+
+	controller := newClaudeController(process.Stdin())
+	if err := controller.SendMessage(context.Background(), "schedule"); err != nil {
+		t.Fatalf("send prompt: %v", err)
+	}
+
+	dir := t.TempDir()
+	session := newProcessSession(processSessionConfig{
+		id:            "schedule-a",
+		process:       process,
+		controller:    controller,
+		canonicalPath: filepath.Join(dir, "canonical.ndjson"),
+		stampedPath:   filepath.Join(dir, "raw.ndjson"),
+	})
+	session.start(context.Background())
+
+	select {
+	case <-session.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("session still running 5s after its turn completed")
+	}
+	if got := session.Outcome().Status; got != StatusCompleted {
+		t.Fatalf("outcome = %v, want completed", got)
+	}
+	if session.Controller().Steerable() {
+		t.Fatal("finished session still reports steerable")
+	}
 }
