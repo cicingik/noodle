@@ -233,3 +233,44 @@ func TestProcessDefaultLimitAcceptsLineLargerThanOld16MiBCap(t *testing.T) {
 		t.Fatal("expected stamped output for large line")
 	}
 }
+
+func TestProcessLineProviderGrokSkipsDetection(t *testing.T) {
+	processor := NewProcessor()
+	processor.Provider = "grok"
+
+	_, events, err := processor.ProcessLine([]byte(`{"type":"thinking","subtype":"delta","text":"The"}`))
+	if err != nil {
+		t.Fatalf("thinking: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("thinking events = %#v", events)
+	}
+
+	_, events, err = processor.ProcessLine([]byte(`{"type":"tool_call","name":"write"}`))
+	if err != nil {
+		t.Fatalf("tool_call: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("tool_call events = %#v", events)
+	}
+
+	_, events, err = processor.ProcessLine([]byte(`{"type":"result","subtype":"success","is_error":false,"usage":{"inputTokens":19436,"outputTokens":31}}`))
+	if err != nil {
+		t.Fatalf("result: %v", err)
+	}
+	if len(events) != 1 || events[0].Provider != "grok" || events[0].Type != parse.EventResult || events[0].TokensIn != 19436 || events[0].TokensOut != 31 {
+		t.Fatalf("result events = %#v", events)
+	}
+}
+
+func TestProcessLineMissingProviderAdapterErrors(t *testing.T) {
+	processor := NewProcessor()
+	processor.Provider = "nope"
+	_, _, err := processor.ProcessLine([]byte(`{"type":"result","is_error":false}`))
+	if err == nil {
+		t.Fatal("expected missing adapter error")
+	}
+	if !strings.Contains(err.Error(), "nope") {
+		t.Fatalf("error = %v", err)
+	}
+}

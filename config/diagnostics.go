@@ -29,9 +29,9 @@ func Validate(config Config) ValidationResult {
 	} else if !isKnownProvider(config.Routing.Defaults.Provider) {
 		result.Diagnostics = append(result.Diagnostics, ConfigDiagnostic{
 			FieldPath: "routing.defaults.provider",
-			Message:   fmt.Sprintf("unknown provider %q (valid: claude, codex)", config.Routing.Defaults.Provider),
+			Message:   fmt.Sprintf("unknown provider %q (valid: %s)", config.Routing.Defaults.Provider, knownProviderNames()),
 			Severity:  DiagnosticSeverityFatal,
-			Fix:       "Set routing.defaults.provider to \"claude\" or \"codex\" in .noodle.toml.",
+			Fix:       fmt.Sprintf("Set routing.defaults.provider to one of %s in .noodle.toml.", knownProviderNames()),
 			Code:      DiagnosticCodeProviderUnknown,
 		})
 	}
@@ -75,6 +75,7 @@ func Validate(config Config) ValidationResult {
 	}
 	appendAgentDirDiagnostic("agents.claude.path", config.Agents.Claude.Path)
 	appendAgentDirDiagnostic("agents.codex.path", config.Agents.Codex.Path)
+	appendAgentDirDiagnostic("agents.grok.path", config.Agents.Grok.Path)
 
 	if _, hasBacklog := config.Adapters["backlog"]; !hasBacklog {
 		result.Diagnostics = append(result.Diagnostics, ConfigDiagnostic{
@@ -157,9 +158,15 @@ func commandLooksPath(token string) bool {
 }
 
 func isKnownProvider(provider string) bool {
-	switch stringx.Normalize(provider) {
-	case "claude", "codex":
-		return true
+	_, ok := LookupAgent(provider)
+	return ok
+}
+
+func knownProviderNames() string {
+	agents := KnownAgents()
+	names := make([]string, 0, len(agents))
+	for _, agent := range agents {
+		names = append(names, agent.Name)
 	}
-	return false
+	return strings.Join(names, ", ")
 }

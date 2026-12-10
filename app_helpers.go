@@ -56,5 +56,9 @@ func (a *App) ProviderConfigs() dispatcher.ProviderConfigs {
 			Path: a.Config.Agents.Codex.Path,
 			Args: a.Config.Agents.Codex.Args,
 		},
+		Grok: dispatcher.ProviderConfig{
+			Path: a.Config.Agents.Grok.Path,
+			Args: a.Config.Agents.Grok.Args,
+		},
 	}
 }

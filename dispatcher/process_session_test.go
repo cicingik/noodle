@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -591,6 +592,39 @@ func TestHeartbeatThrottling(t *testing.T) {
 	}
 	if !hb3.Timestamp.Equal(ts3) {
 		t.Fatalf("heartbeat should have updated: got %s, want %s", hb3.Timestamp, ts3)
+	}
+}
+
+func TestProcessStreamParsesGrokWithSessionProvider(t *testing.T) {
+	dir := t.TempDir()
+	session := newProcessSession(processSessionConfig{
+		id:            "grok-session",
+		provider:      "grok",
+		canonicalPath: filepath.Join(dir, "canonical.ndjson"),
+		stampedPath:   filepath.Join(dir, "raw.ndjson"),
+	})
+	input := strings.Join([]string{
+		`{"type":"thinking","subtype":"delta","text":"The"}`,
+		`{"type":"tool_call","name":"write"}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"pong","usage":{"inputTokens":19436,"outputTokens":31,"reasoningTokens":30}}`,
+		"",
+	}, "\n")
+	session.processStream(context.Background(), strings.NewReader(input), io.Discard)
+
+	data, err := os.ReadFile(session.canonicalPath)
+	if err != nil {
+		t.Fatalf("read canonical: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("canonical lines = %#v", lines)
+	}
+	var event parse.CanonicalEvent
+	if err := json.Unmarshal([]byte(lines[0]), &event); err != nil {
+		t.Fatalf("parse canonical: %v", err)
+	}
+	if event.Provider != "grok" || event.Type != parse.EventResult || event.TokensIn != 19436 || event.TokensOut != 31 {
+		t.Fatalf("event = %+v", event)
 	}
 }
 

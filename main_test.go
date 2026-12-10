@@ -12,6 +12,31 @@ import (
 	"github.com/poteto/noodle/internal/failure"
 )
 
+func TestRepairModelForProvider(t *testing.T) {
+	loaded := config.Config{}
+	loaded.Routing.Defaults.Provider = "claude"
+	loaded.Routing.Defaults.Model = "claude-sonnet-4-6"
+
+	if got := repairModelForProvider("claude", loaded); got != "claude-sonnet-4-6" {
+		t.Fatalf("claude model = %q", got)
+	}
+	if got := repairModelForProvider("codex", loaded); got != "gpt-5.4" {
+		t.Fatalf("codex model = %q", got)
+	}
+	if got := repairModelForProvider("grok", loaded); got != "" {
+		t.Fatalf("grok model = %q", got)
+	}
+	if got := repairModelForProvider("nope", loaded); got != "claude-opus-4-6" {
+		t.Fatalf("nope model = %q", got)
+	}
+
+	loaded.Routing.Defaults.Provider = "codex"
+	loaded.Routing.Defaults.Model = "gpt-5.4-custom"
+	if got := repairModelForProvider("CODEX", loaded); got != "gpt-5.4-custom" {
+		t.Fatalf("codex default model = %q", got)
+	}
+}
+
 func TestReportConfigDiagnosticsWarnsForReadOnlyCommands(t *testing.T) {
 	validation := config.ValidationResult{
 		Diagnostics: []config.ConfigDiagnostic{

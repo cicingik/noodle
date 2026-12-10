@@ -34,6 +34,7 @@ func (l *Loop) controlMerge(orderID string) error {
 	if err != nil {
 		return fmt.Errorf("merge check: %w", err)
 	}
+	canMerge = canMerge && !l.config.Review.KeepBranches
 	if err := l.emitEventChecked(ingest.EventStageReviewApproved, map[string]any{
 		"order_id":    cook.orderID,
 		"stage_index": cook.stageIndex,
@@ -88,6 +89,13 @@ func (l *Loop) controlReject(orderID string) error {
 	}
 	if strings.TrimSpace(pending.worktreeName) != "" {
 		_ = l.deps.Worktree.Cleanup(pending.worktreeName, worktree.CleanupOpts{Force: true})
+	}
+	if l.config.Review.KeepBranches { // the earlier stages' branches hold the same rejected work
+		if order, ok := l.canonical.Orders[orderID]; ok {
+			for i := 0; i < pending.stageIndex && i < len(order.Stages); i++ {
+				_ = l.deps.Worktree.Cleanup(cookBaseName(orderID, i, order.Stages[i].TaskKey), worktree.CleanupOpts{Force: true})
+			}
+		}
 	}
 	if err := l.emitEventChecked(ingest.EventStageReviewRejected, map[string]any{
 		"order_id":    orderID,

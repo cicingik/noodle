@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/poteto/noodle/config"
 	"github.com/poteto/noodle/internal/shellx"
 	"github.com/poteto/noodle/internal/stringx"
 )
@@ -53,6 +54,53 @@ func codexBaseArgs(req DispatchRequest) []string {
 	}
 	if strings.TrimSpace(req.Model) != "" {
 		args = append(args, "--model", req.Model)
+	}
+	return args
+}
+
+type agentArgvFunc func(req DispatchRequest, systemPrompt string) []string
+
+// agentArgvFuncs is keyed by config.Agent.Name.
+// buildCmd prepends the binary and appends provider extra args.
+var agentArgvFuncs = map[string]agentArgvFunc{
+	"claude": claudeArgv,
+	"codex":  codexArgv,
+	"grok":   grokArgv,
+}
+
+// claudeArgv returns Claude flags without the binary or config extras.
+// -p is pipe mode. Stream-json input replaces it so the controller can
+// send the prompt as a user message.
+func claudeArgv(req DispatchRequest, systemPrompt string) []string {
+	return replaceFlag(claudeBaseArgs(req, systemPrompt), "-p", "--input-format", "stream-json")
+}
+
+func codexArgv(req DispatchRequest, _ string) []string {
+	return codexBaseArgs(req)
+}
+
+// grokArgv returns grok flags without the binary or config extras.
+// The prompt is written to stdin. --rules carries the system prompt.
+func grokArgv(req DispatchRequest, systemPrompt string) []string {
+	args := []string{
+		"-p",
+		"--output-format", "stream-json",
+		"--no-memory",
+		"--no-plan",
+		"--permission-mode", "bypassPermissions",
+		"--always-approve",
+	}
+	if req.MaxTurns > 0 {
+		args = append(args, "--max-turns", strconv.Itoa(req.MaxTurns))
+	}
+	if strings.TrimSpace(req.Model) != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if strings.TrimSpace(req.ReasoningLevel) != "" {
+		args = append(args, "--effort", req.ReasoningLevel)
+	}
+	if strings.TrimSpace(systemPrompt) != "" {
+		args = append(args, "--rules", systemPrompt)
 	}
 	return args
 }
@@ -118,15 +166,17 @@ func buildDispatchEnv(req DispatchRequest) []string {
 
 func composePrompts(provider, requestPrompt, preamble, skillSystemPrompt string) (systemPrompt, finalPrompt string) {
 	finalPrompt = requestPrompt
-	fullSystemPrompt := stringx.JoinNonEmpty("\n\n", preamble, skillSystemPrompt)
-	if strings.EqualFold(provider, "claude") {
-		systemPrompt = fullSystemPrompt
+	agent, ok := config.LookupAgent(provider)
+	if !ok {
 		return systemPrompt, finalPrompt
 	}
-	// Codex loads skills natively via Skill(name) — only inline the preamble.
-	if strings.EqualFold(provider, "codex") && strings.TrimSpace(preamble) != "" {
+	if !agent.PromptInline {
+		systemPrompt = stringx.JoinNonEmpty("\n\n", preamble, skillSystemPrompt)
+		return systemPrompt, finalPrompt
+	}
+	// PromptInline providers load skills themselves. Only the preamble is inlined.
+	if strings.TrimSpace(preamble) != "" {
 		finalPrompt = requestPrompt + "\n\n---\n\n" + preamble
 	}
 	return systemPrompt, finalPrompt
 }
-

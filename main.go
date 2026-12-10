@@ -322,12 +322,11 @@ func repairModelForProvider(provider string, loaded config.Config) string {
 		strings.TrimSpace(loaded.Routing.Defaults.Model) != "" {
 		return loaded.Routing.Defaults.Model
 	}
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "codex":
-		return "gpt-5.4"
-	default:
-		return "claude-opus-4-6"
+	agent, ok := config.LookupAgent(provider)
+	if !ok {
+		agent, _ = config.LookupAgent("claude")
 	}
+	return agent.RepairModel
 }
 
 func isInteractiveTerminal() bool {

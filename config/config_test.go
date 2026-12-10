@@ -25,7 +25,7 @@ func TestDefaultConfigValues(t *testing.T) {
 	if config.Concurrency.MaxConcurrency != 4 {
 		t.Fatalf("concurrency.max_concurrency default = %d", config.Concurrency.MaxConcurrency)
 	}
-	if config.Agents.Claude.Path != "" || config.Agents.Codex.Path != "" {
+	if config.Agents.Claude.Path != "" || config.Agents.Codex.Path != "" || config.Agents.Grok.Path != "" {
 		t.Fatalf("agent path defaults should be empty: %#v", config.Agents)
 	}
 	if config.Runtime.Default != "process" {
@@ -184,6 +184,104 @@ max_concurrency = 0
 				t.Fatalf("max_concurrency = %d, want %d", cfg.Concurrency.MaxConcurrency, test.wantMaxConcurrency)
 			}
 		})
+	}
+}
+
+func TestParseProviderFallback(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		message string
+	}{
+		{
+			name: "unknown",
+			payload: `
+[routing.defaults]
+provider = "nope"
+model = "x"
+`,
+			message: `provider "nope" unsupported; using "claude"`,
+		},
+		{
+			name: "empty",
+			payload: `
+[routing.defaults]
+provider = ""
+model = "x"
+`,
+			message: `provider not set; using "claude"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ".noodle.toml")
+			if err := os.WriteFile(path, []byte(test.payload), 0o644); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			cfg, validation, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Routing.Defaults.Provider != "claude" {
+				t.Fatalf("provider = %q, want claude", cfg.Routing.Defaults.Provider)
+			}
+			found := false
+			for _, warning := range validation.Warnings() {
+				if warning.FieldPath == "routing.defaults.provider" && warning.Message == test.message {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missing warning %q", test.message)
+			}
+		})
+	}
+}
+
+func TestParseAcceptsGrokProvider(t *testing.T) {
+	cfg, err := Parse([]byte(`
+[routing.defaults]
+provider = "grok"
+model = "grok-4.7"
+
+[agents.grok]
+path = "/opt/grok"
+args = ["--extra"]
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.Routing.Defaults.Provider != "grok" {
+		t.Fatalf("provider = %q, want grok", cfg.Routing.Defaults.Provider)
+	}
+	if cfg.Agents.Grok.Path != "/opt/grok" || len(cfg.Agents.Grok.Args) != 1 || cfg.Agents.Grok.Args[0] != "--extra" {
+		t.Fatalf("agents.grok = %+v", cfg.Agents.Grok)
+	}
+}
+
+func TestValidateUnknownProviderListsKnownAgents(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Routing.Defaults.Provider = "nope"
+	result := Validate(cfg)
+	var message, fix string
+	for _, diagnostic := range result.Fatals() {
+		if diagnostic.Code == DiagnosticCodeProviderUnknown {
+			message = diagnostic.Message
+			fix = diagnostic.Fix
+			break
+		}
+	}
+	if message == "" {
+		t.Fatal("missing unknown provider diagnostic")
+	}
+	for _, agent := range KnownAgents() {
+		if !strings.Contains(message, agent.Name) {
+			t.Fatalf("message %q missing %s", message, agent.Name)
+		}
+		if !strings.Contains(fix, agent.Name) {
+			t.Fatalf("fix %q missing %s", fix, agent.Name)
+		}
 	}
 }
 
