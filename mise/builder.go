@@ -23,7 +23,8 @@ type Builder struct {
 	runner      *adapter.Runner
 	now         func() time.Time
 	TaskTypes   []TaskTypeSummary
-	lastContent []byte // JSON sans GeneratedAt for change detection
+	lastContent []byte // JSON sans GeneratedAt, to skip rewriting an unchanged mise.json
+	lastInputs  []byte // scheduleInputs as JSON, for the changed result
 }
 
 func NewBuilder(projectDir string, cfg config.Config) *Builder {
@@ -113,14 +114,40 @@ func (b *Builder) Build(ctx context.Context, activeSummary ActiveSummary, recent
 	if err != nil {
 		return Brief{}, warnings, false, fmt.Errorf("encode mise json for comparison: %w", err)
 	}
-	changed := !bytes.Equal(content, b.lastContent)
-	if changed {
+	if !bytes.Equal(content, b.lastContent) {
 		if err := writeBriefAtomic(filepath.Join(b.runtimeDir, "mise.json"), brief); err != nil {
 			return Brief{}, warnings, false, err
 		}
 		b.lastContent = content
 	}
+	inputs, err := json.Marshal(scheduleInputs(brief))
+	if err != nil {
+		return Brief{}, warnings, false, fmt.Errorf("encode schedule inputs for comparison: %w", err)
+	}
+	changed := !bytes.Equal(inputs, b.lastInputs)
+	b.lastInputs = inputs
 	return brief, warnings, changed, nil
+}
+
+// scheduleTaskKey is the scheduler's task key, as the loop names it.
+const scheduleTaskKey = "schedule"
+
+// scheduleInputs is the part of brief a schedule pass decides from, which is what changed
+// reports on. It leaves out the active counts and the scheduler's own runs: a scheduler
+// starting or ending changes them, and the loop starts a scheduler on a change, so counting
+// them would have each scheduler's exit start the next.
+func scheduleInputs(brief Brief) Brief {
+	in := brief
+	in.GeneratedAt = time.Time{}
+	in.ActiveSummary = ActiveSummary{}
+	in.Resources = ResourceSnapshot{}
+	in.RecentHistory = nil
+	for _, h := range brief.RecentHistory {
+		if h.TaskKey != scheduleTaskKey {
+			in.RecentHistory = append(in.RecentHistory, h)
+		}
+	}
+	return in
 }
 
 func routingPolicyFromModelPolicy(policy config.ModelPolicy) RoutingPolicy {
