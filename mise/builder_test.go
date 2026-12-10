@@ -330,3 +330,62 @@ func TestReadRecentEventsSummaryDoesNotPrefixBackendOwner(t *testing.T) {
 		t.Fatalf("summary[0] = %q", events[0].Summary)
 	}
 }
+
+// A scheduler starting or ending changes the active counts and adds its own run to the history.
+// Neither may count as a change: the loop starts a scheduler on a change, so each scheduler's
+// exit would start the next one, forever. mise.json still gets the new counts.
+func TestBuilderChangedIgnoresTheSchedulerStartingAndEnding(t *testing.T) {
+	projectDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(projectDir, ".noodle"), 0o755); err != nil {
+		t.Fatalf("mkdir runtime: %v", err)
+	}
+	cfg := config.DefaultConfig()
+	backlog := filepath.Join(projectDir, "backlog.ndjson")
+	os.WriteFile(backlog, []byte(`{"id":"52","title":"Build it","status":"open"}`+"\n"), 0o644)
+	cfg.Adapters = map[string]config.AdapterConfig{"backlog": {Scripts: map[string]string{"sync": "cat " + backlog}}}
+	builder := NewBuilder(projectDir, cfg)
+
+	active := func(keys ...string) ActiveSummary {
+		s := ActiveSummary{ByTaskKey: map[string]int{}, ByStatus: map[string]int{}, ByRuntime: map[string]int{}}
+		for _, k := range keys {
+			s.Total++
+			s.ByTaskKey[k]++
+			s.ByStatus["active"]++
+			s.ByRuntime["process"]++
+		}
+		return s
+	}
+	run := func(order, task string) HistoryItem {
+		return HistoryItem{SessionID: order + "-" + task, OrderID: order, TaskKey: task, Status: "completed",
+			CompletedAt: time.Date(2026, 12, 10, 19, 0, 0, 0, time.UTC)}
+	}
+	build := func(a ActiveSummary, history ...HistoryItem) bool {
+		t.Helper()
+		_, _, changed, err := builder.Build(context.Background(), a, history)
+		if err != nil {
+			t.Fatalf("build: %v", err)
+		}
+		return changed
+	}
+
+	if !build(active("execute", "schedule")) {
+		t.Fatal("the first build reported no change")
+	}
+	if build(active("execute"), run("schedule", "schedule")) {
+		t.Fatal("a scheduler ending counted as a change")
+	}
+	raw, _ := os.ReadFile(filepath.Join(projectDir, ".noodle", "mise.json"))
+	if !strings.Contains(string(raw), `"active": 1`) && !strings.Contains(string(raw), `"active":1`) {
+		t.Fatalf("mise.json kept the old active count:\n%s", raw)
+	}
+	if build(active("execute", "schedule"), run("schedule", "schedule")) {
+		t.Fatal("a scheduler starting counted as a change")
+	}
+	if !build(active("execute"), run("schedule", "schedule"), run("52", "execute")) {
+		t.Fatal("a build finishing did not count as a change")
+	}
+	os.WriteFile(backlog, []byte(`{"id":"52","title":"Build it","status":"open"}`+"\n"+`{"id":"53","title":"Next","status":"open"}`+"\n"), 0o644)
+	if !build(active("execute"), run("schedule", "schedule"), run("52", "execute")) {
+		t.Fatal("a new backlog item did not count as a change")
+	}
+}
