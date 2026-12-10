@@ -55,7 +55,12 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 
 	name := cookBaseName(cand.OrderID, cand.StageIndex, stage.TaskKey)
 
-	created, err := l.ensureWorktree(name)
+	// Without merges a stage builds on the previous stage's branch, not on the checkout's.
+	from := ""
+	if l.config.Review.KeepBranches && cand.StageIndex > 0 && cand.StageIndex <= len(order.Stages) {
+		from = cookBaseName(cand.OrderID, cand.StageIndex-1, order.Stages[cand.StageIndex-1].TaskKey)
+	}
+	created, err := l.ensureWorktree(name, from)
 	if err != nil {
 		return fmt.Errorf("create worktree %s: %w", name, err)
 	}
@@ -267,7 +272,7 @@ func resetWorktreeState(worktreePath string) {
 	_ = clean.Run()
 }
 
-func (l *Loop) ensureWorktree(name string) (bool, error) {
+func (l *Loop) ensureWorktree(name, from string) (bool, error) {
 	path := l.worktreePath(name)
 	info, err := os.Stat(path)
 	if err == nil {
@@ -280,7 +285,7 @@ func (l *Loop) ensureWorktree(name string) (bool, error) {
 		return false, fmt.Errorf("stat worktree path %s: %w", path, err)
 	}
 
-	if err := l.deps.Worktree.Create(name); err != nil {
+	if err := l.deps.Worktree.Create(name, worktree.CreateOpts{From: from}); err != nil {
 		if isWorktreeAlreadyExistsError(err) {
 			return false, nil
 		}

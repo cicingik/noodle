@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	scannerInitialBuffer       = 64 * 1024
-	scannerMaxBuffer           = 64 << 20
-	heartbeatThrottleInterval  = 5 * time.Second
+	scannerInitialBuffer      = 64 * 1024
+	scannerMaxBuffer          = 64 << 20
+	heartbeatThrottleInterval = 5 * time.Second
 )
 
 // sessionBase contains the shared fields and methods for processSession and
@@ -47,6 +47,7 @@ type sessionBase struct {
 	streamDoneOnce sync.Once
 
 	prompt       string
+	provider     string
 	promptLogged bool
 	sink         SessionEventSink
 
@@ -66,6 +67,7 @@ type sessionBaseConfig struct {
 	stampedPath   string
 	canonicalPath string
 	prompt        string
+	provider      string
 	sink          SessionEventSink
 }
 
@@ -76,6 +78,7 @@ func newSessionBase(cfg sessionBaseConfig) sessionBase {
 		stampedPath:   cfg.stampedPath,
 		canonicalPath: cfg.canonicalPath,
 		prompt:        cfg.prompt,
+		provider:      cfg.provider,
 		sink:          cfg.sink,
 		status:        "running",
 		done:          make(chan struct{}),
@@ -312,6 +315,7 @@ func (s *sessionBase) processStream(ctx context.Context, stdout io.Reader, inter
 	defer canonicalFile.Close()
 
 	processor := stamp.NewProcessor()
+	processor.Provider = s.provider
 	if err := processor.Process(ctx, stdout, stampedFile, io.MultiWriter(canonicalFile, interceptor)); err != nil {
 		if ctx.Err() == nil {
 			s.publish(SessionEvent{Type: "warning", Message: "process stream: " + err.Error(), Timestamp: nowUTC()})

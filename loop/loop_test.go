@@ -23,6 +23,7 @@ import (
 
 type fakeWorktree struct {
 	created            []string
+	createdFrom        map[string]string
 	merged             []string
 	remoteMerged       []string
 	cleaned            []string
@@ -33,8 +34,14 @@ type fakeWorktree struct {
 	hasUnmergedCommits map[string]bool
 }
 
-func (f *fakeWorktree) Create(name string, _ ...worktree.CreateOpts) error {
+func (f *fakeWorktree) Create(name string, opts ...worktree.CreateOpts) error {
 	f.created = append(f.created, name)
+	if len(opts) > 0 && opts[0].From != "" {
+		if f.createdFrom == nil {
+			f.createdFrom = map[string]string{}
+		}
+		f.createdFrom[name] = opts[0].From
+	}
 	if f.createErrByName != nil {
 		if err, ok := f.createErrByName[name]; ok {
 			return err

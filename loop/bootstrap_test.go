@@ -21,8 +21,8 @@ import (
 func testRegistryWithoutSchedule() taskreg.Registry {
 	return taskreg.NewFromSkills([]skill.SkillMeta{
 		{
-			Name: "execute",
-			Path: "/skills/execute",
+			Name:        "execute",
+			Path:        "/skills/execute",
 			Frontmatter: skill.Frontmatter{Schedule: "When a planned item is ready"},
 		},
 	})
@@ -78,13 +78,13 @@ func TestMissingScheduleSkillTriggersBootstrap(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	if err := l.Cycle(context.Background()); err != nil {
@@ -134,13 +134,13 @@ func TestBootstrapSessionUsesSystemPromptNotSkill(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	if err := l.Cycle(context.Background()); err != nil {
@@ -173,13 +173,13 @@ func TestFailedBootstrapIncrements(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	// First cycle: bootstrap dispatched.
@@ -221,13 +221,13 @@ func TestBootstrapExhaustedAfterThreeFailures(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	for i := 0; i < 3; i++ {
@@ -270,13 +270,13 @@ func TestBootstrapExhaustionEmitsFeedEvent(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	// Exhaust bootstrap attempts.
@@ -329,13 +329,13 @@ func TestSuccessfulBootstrapTriggersRebuild(t *testing.T) {
 
 	rt := newMockRuntime()
 	l := New(projectDir, "noodle", bootstrapConfig(skillPath), Dependencies{
-		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
-		Worktree:   &fakeWorktree{},
-		Adapter:    &fakeAdapterRunner{},
-		Mise:       bootstrapMise(),
-		Monitor:    fakeMonitor{},
-		Registry:   testRegistryWithoutSchedule(),
-		Now:        time.Now,
+		Runtimes: map[string]loopruntime.Runtime{"process": rt},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     bootstrapMise(),
+		Monitor:  fakeMonitor{},
+		Registry: testRegistryWithoutSchedule(),
+		Now:      time.Now,
 	})
 
 	// Dispatch bootstrap.
@@ -437,9 +437,12 @@ func TestBootstrapPromptContainsHistoryDirForProvider(t *testing.T) {
 		provider string
 		expected string
 	}{
-		{"claude", ".claude/"},
-		{"codex", ".codex/"},
-		{"other", ".claude/"},
+		{"claude", "`.claude/` (and `.codex/` if it exists)"},
+		{"Claude", "`.claude/` (and `.codex/` if it exists)"},
+		{"codex", "`.codex/` (and `.claude/` if it exists)"},
+		{"CODEX", "`.codex/` (and `.claude/` if it exists)"},
+		{"other", "`.claude/` and/or `.codex/` if they exist"},
+		{"grok", "`.grok/` (and `.claude/` if it exists)"},
 	}
 	for _, tc := range cases {
 		prompt := buildBootstrapPrompt(tc.provider)
