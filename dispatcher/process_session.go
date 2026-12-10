@@ -24,6 +24,7 @@ type processSessionConfig struct {
 	canonicalPath string
 	stampedPath   string
 	prompt        string
+	provider      string
 	warnings      []string
 	controller    *claudeController // nil for non-steerable sessions
 	sink          SessionEventSink
@@ -37,6 +38,7 @@ func newProcessSession(cfg processSessionConfig) *processSession {
 			stampedPath:   cfg.stampedPath,
 			canonicalPath: cfg.canonicalPath,
 			prompt:        cfg.prompt,
+			provider:      cfg.provider,
 			sink:          cfg.sink,
 		}),
 		process:    cfg.process,

@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/poteto/noodle/config"
 	"github.com/poteto/noodle/event"
 	"github.com/poteto/noodle/internal/filex"
-	"github.com/poteto/noodle/internal/stringx"
 	"github.com/poteto/noodle/skill"
 	wt "github.com/poteto/noodle/worktree"
 )
@@ -102,6 +102,7 @@ func (d *ProcessDispatcher) Dispatch(ctx context.Context, req DispatchRequest) (
 		canonicalPath: canonicalPath,
 		stampedPath:   stampedPath,
 		prompt:        req.Prompt,
+		provider:      req.Provider,
 		warnings:      skillBundle.Warnings,
 		controller:    controller,
 		sink:          d.sink,
@@ -196,14 +197,14 @@ func (d *ProcessDispatcher) startSessionProcess(
 	return controller, process, nil
 }
 
-// configureStdin sets up stdin handling for the started process. For Claude,
-// creates a controller that owns stdin for live steering and sends the prompt
-// as the first stream-json user message. For other providers (codex), writes
-// the prompt to stdin and closes it.
+// configureStdin sends the composed prompt on the process stdin.
+// When the provider closes stdin, the prompt is written and stdin is closed.
+// Otherwise the Claude controller keeps stdin open for steering and sends
+// the prompt as the first stream-json user message.
 func (d *ProcessDispatcher) configureStdin(
 	ctx context.Context, process *ProcessHandle, provider, composedPrompt string,
 ) (*claudeController, error) {
-	if stringx.Normalize(provider) == "codex" {
+	if knownAgentOrClaude(provider).StdinClose {
 		go func() {
 			_, _ = io.WriteString(process.Stdin(), composedPrompt)
 			_ = process.Stdin().Close()
@@ -225,25 +226,14 @@ func (d *ProcessDispatcher) buildCmd(req DispatchRequest, systemPrompt string) (
 		return d.buildCustomRuntimeCmd(req, runtimeCmd)
 	}
 
-	provider := stringx.Normalize(req.Provider)
-	binary := d.resolveAgentBinary(provider)
-	extraArgs := d.resolveExtraArgs(provider)
-
-	switch provider {
-	case "codex":
-		args := codexBaseArgs(req)
-		args = append(args, extraArgs...)
-		return exec.Command(binary, args...), nil
-
-	default: // claude
-		args := claudeBaseArgs(req, systemPrompt)
-		// Replace -p (pipe mode) with --input-format stream-json for
-		// bidirectional streaming. The prompt is sent as a user message
-		// through the claudeController rather than piped to stdin.
-		args = replaceFlag(args, "-p", "--input-format", "stream-json")
-		args = append(args, extraArgs...)
-		return exec.Command(binary, args...), nil
+	agent := knownAgentOrClaude(req.Provider)
+	argv, ok := agentArgvFuncs[agent.Name]
+	if !ok {
+		return nil, fmt.Errorf("argv not set for provider %q", agent.Name)
 	}
+	args := argv(req, systemPrompt)
+	args = append(args, d.resolveExtraArgs(agent.Name)...)
+	return exec.Command(d.resolveAgentBinary(agent.Name), args...), nil
 }
 
 // buildCustomRuntimeCmd handles user-provided runtime command templates.
@@ -258,34 +248,27 @@ func (d *ProcessDispatcher) buildCustomRuntimeCmd(req DispatchRequest, runtimeCm
 	return exec.Command("sh", "-c", resolved), nil
 }
 
-func (d *ProcessDispatcher) resolveAgentBinary(provider string) string {
-	switch stringx.Normalize(provider) {
-	case "codex":
-		if path := strings.TrimSpace(d.providerConfigs.Codex.Path); path != "" {
-			candidate := filepath.Join(filex.ExpandHome(path), "codex")
-			if _, err := os.Stat(candidate); err == nil {
-				return candidate
-			}
-		}
-		return "codex"
-	default:
-		if path := strings.TrimSpace(d.providerConfigs.Claude.Path); path != "" {
-			candidate := filepath.Join(filex.ExpandHome(path), "claude")
-			if _, err := os.Stat(candidate); err == nil {
-				return candidate
-			}
-		}
-		return "claude"
+func knownAgentOrClaude(provider string) config.Agent {
+	if agent, ok := config.LookupAgent(provider); ok {
+		return agent
 	}
+	agent, _ := config.LookupAgent("claude")
+	return agent
+}
+
+func (d *ProcessDispatcher) resolveAgentBinary(provider string) string {
+	agent := knownAgentOrClaude(provider)
+	if path := strings.TrimSpace(d.providerConfigs.For(agent.Name).Path); path != "" {
+		candidate := filepath.Join(filex.ExpandHome(path), agent.Binary)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return agent.Binary
 }
 
 func (d *ProcessDispatcher) resolveExtraArgs(provider string) []string {
-	switch stringx.Normalize(provider) {
-	case "codex":
-		return d.providerConfigs.Codex.Args
-	default:
-		return d.providerConfigs.Claude.Args
-	}
+	return d.providerConfigs.For(knownAgentOrClaude(provider).Name).Args
 }
 
 // drainToFile reads from r and writes to the named file.

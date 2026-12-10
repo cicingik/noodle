@@ -39,7 +39,7 @@ Controls which Agent provider and model are used for skill execution.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `provider` | string | `"claude"` | Agent provider name (e.g. `"claude"`, `"codex"`) |
+| `provider` | string | `"claude"` | Agent provider name (e.g. `"claude"`, `"codex"`, `"grok"`) |
 | `model` | string | `"claude-opus-4-6"` | Model identifier passed to the provider |
 
 ```toml
@@ -110,6 +110,19 @@ args = ["--dangerously-skip-permissions", "--verbose"]
 [agents.codex]
 path = "~/.codex"
 args = ["--full-auto"]
+```
+
+#### `[agents.grok]`
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `path` | string | `""` | Path to the Grok CLI binary or directory |
+| `args` | string[] | `[]` | Additional CLI arguments passed on every invocation |
+
+```toml
+[agents.grok]
+path = ""
+args = []
 ```
 
 ---

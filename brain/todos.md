@@ -21,7 +21,7 @@ priority: [115, 84, 88, 90, 118, 116, 117, 110, 96, 101, 100, 86, 111, 85, 69]
 
 # Todos
 
-<!-- next-id: 120 -->
+<!-- next-id: 121 -->
 <!-- completed todos live in archive/completed_todos.md -->
 <!-- completed plans live in archive/plans/ -->
 
@@ -31,6 +31,10 @@ priority: [115, 84, 88, 90, 118, 116, 117, 110, 96, 101, 100, 86, 111, 85, 69]
 ## Remote Dispatchers
 
 69. [ ] Cursor dispatcher — implement CursorBackend (real HTTP client replacing stub), PollingDispatcher + pollingSession (deferred from plan 27 phase 4), webhook receiver endpoint on Noodle's HTTP server for status change notifications, factory wiring in loop/defaults.go. Flow: push worktree branch → launch Cursor Cloud Agent via API → agent pushes to target branch (no PR) → detect completion via webhook or polling → pull target branch back to worktree. [[plans/69-cursor-dispatcher/overview]]
+
+## Providers
+
+120. [ ] Add `grok` as a process-runtime provider that launches the `grok` CLI and parses its `stream-json` log. [[plans/120-grok-provider/overview]]
 
 ## UI
 

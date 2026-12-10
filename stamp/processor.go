@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/poteto/noodle/internal/stringx"
 	"github.com/poteto/noodle/parse"
 )
 
@@ -17,6 +18,8 @@ type Processor struct {
 	Registry     *parse.Registry
 	Now          func() time.Time
 	MaxLineBytes int
+	// Provider is the session provider. Empty detects the adapter from the line type.
+	Provider string
 }
 
 func NewProcessor() *Processor {
@@ -102,7 +105,21 @@ func (p *Processor) ProcessLine(line []byte) ([]byte, []parse.CanonicalEvent, er
 		return nil, nil, err
 	}
 
-	provider, events, err := p.Registry.ParseLine(stampedLine)
+	providerName := stringx.Normalize(p.Provider)
+	var (
+		provider string
+		events   []parse.CanonicalEvent
+	)
+	if providerName != "" {
+		adapter, ok := p.Registry.AdapterForProvider(providerName)
+		if !ok {
+			return nil, nil, fmt.Errorf("adapter not found for provider %q", providerName)
+		}
+		events, err = adapter.Parse(stampedLine)
+		provider = providerName
+	} else {
+		provider, events, err = p.Registry.ParseLine(stampedLine)
+	}
 	if err != nil {
 		return stampedLine, []parse.CanonicalEvent{{
 			Type:      parse.EventError,

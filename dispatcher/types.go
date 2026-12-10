@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/poteto/noodle/config"
 	"github.com/poteto/noodle/event"
 )
 
@@ -19,6 +20,26 @@ type ProviderConfig struct {
 type ProviderConfigs struct {
 	Claude ProviderConfig
 	Codex  ProviderConfig
+	Grok   ProviderConfig
+}
+
+// For returns the config for a known provider name.
+// An unknown name returns the zero config.
+func (c ProviderConfigs) For(name string) ProviderConfig {
+	agent, ok := config.LookupAgent(name)
+	if !ok {
+		return ProviderConfig{}
+	}
+	switch agent.Name {
+	case "claude":
+		return c.Claude
+	case "codex":
+		return c.Codex
+	case "grok":
+		return c.Grok
+	default:
+		return ProviderConfig{}
+	}
 }
 
 // DispatchRequest defines one session launch.

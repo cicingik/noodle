@@ -133,6 +133,15 @@ func (l *Loop) handleCompletion(ctx context.Context, cook *cookHandle, resultSta
 		}
 		gate := mode.ModeGate{}
 		canAutoMerge := gate.CanAutoMerge(l.canonical.Mode)
+		if l.config.Review.KeepBranches {
+			if canMerge && !canAutoMerge && l.isLastStage(cook) {
+				return l.parkPendingReview(cook, "approve to finish the order; nothing is merged")
+			}
+			if err := l.emitEventChecked(ingest.EventStageCompleted, l.mergeLifecyclePayload(cook, false)); err != nil {
+				return err
+			}
+			return l.completeWithoutMerge(ctx, cook, msg)
+		}
 		if canMerge && !canAutoMerge {
 			reason := gate.BlockedReason(l.canonical.Mode, mode.ActionAutoMerge)
 			if reason == "" {
@@ -209,6 +218,13 @@ func (l *Loop) completeWithMerge(ctx context.Context, cook *cookHandle, msg *str
 
 // completeWithoutMerge handles a successful non-mergeable stage (e.g. review)
 // by advancing directly without merge.
+// isLastStage reports whether cook runs its order's final stage.
+func (l *Loop) isLastStage(cook *cookHandle) bool {
+	_ = l.ensureCanonicalOrderFromOrders(cook.orderID)
+	order, ok := l.canonical.Orders[cook.orderID]
+	return !ok || cook.stageIndex >= len(order.Stages)-1
+}
+
 func (l *Loop) completeWithoutMerge(ctx context.Context, cook *cookHandle, msg *string) error {
 	return l.advanceAndPersist(ctx, cook, msg)
 }

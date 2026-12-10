@@ -3,7 +3,7 @@ package loop
 import (
 	"strings"
 
-	"github.com/poteto/noodle/internal/stringx"
+	"github.com/poteto/noodle/config"
 )
 
 const bootstrapSessionPrefix = "bootstrap-"
@@ -74,17 +74,17 @@ After scheduling an execute stage, add follow-up stages to the same order:
 // buildBootstrapPrompt returns the bootstrap prompt with {{history_dirs}}
 // substituted based on provider.
 func buildBootstrapPrompt(provider string) string {
-	provider = stringx.Normalize(provider)
-	var historyDirs string
-	switch provider {
-	case "codex":
-		historyDirs = "`.codex/` (and `.claude/` if it exists)"
-	case "claude":
-		historyDirs = "`.claude/` (and `.codex/` if it exists)"
-	default:
-		historyDirs = "`.claude/` and/or `.codex/` if they exist"
+	historyDirs := "`.claude/` and/or `.codex/` if they exist"
+	if agent, ok := config.LookupAgent(provider); ok {
+		var other string
+		for _, candidate := range config.KnownAgents() {
+			if candidate.Name != agent.Name {
+				other = candidate.HistoryDir
+				break
+			}
+		}
+		historyDirs = agent.HistoryDir + " (and " + other + " if it exists)"
 	}
-
 	return strings.ReplaceAll(bootstrapPrompt, "{{history_dirs}}", historyDirs)
 }
 

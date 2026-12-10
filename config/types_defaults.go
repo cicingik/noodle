@@ -21,6 +21,15 @@ type Config struct {
 	Agents      AgentsConfig             `toml:"agents"`
 	Runtime     RuntimeConfig            `toml:"runtime"`
 	Server      ServerConfig             `toml:"server"`
+	Review      ReviewConfig             `toml:"review"`
+}
+
+// ReviewConfig sets what approving a finished order does.
+type ReviewConfig struct {
+	// KeepBranches keeps each order on its own branches instead of merging it: a stage
+	// starts from the previous stage's branch, only the order's last stage is held for
+	// review, and approving it merges nothing and keeps every worktree.
+	KeepBranches bool `toml:"keep_branches"`
 }
 
 type AdapterConfig struct {
@@ -53,6 +62,7 @@ type ProviderConfig struct {
 type AgentsConfig struct {
 	Claude ProviderConfig `toml:"claude"`
 	Codex  ProviderConfig `toml:"codex"`
+	Grok   ProviderConfig `toml:"grok"`
 }
 
 // RuntimeConfig controls the default runtime for spawned cook sessions.

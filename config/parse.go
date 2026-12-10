@@ -225,17 +225,16 @@ func normalizeParsedValues(config *Config, metadata toml.MetaData, diagnostics *
 	}
 
 	provider := stringx.Normalize(config.Routing.Defaults.Provider)
-	switch provider {
-	case "":
+	if provider == "" {
 		if metadata.IsDefined("routing", "defaults", "provider") {
 			appendNormalizedValueDiagnostic(diagnostics, "routing.defaults.provider",
 				fmt.Sprintf("provider not set; using %q", defaultRoutingProvider),
 			)
 		}
 		config.Routing.Defaults.Provider = defaultRoutingProvider
-	case "claude", "codex":
+	} else if _, ok := LookupAgent(provider); ok {
 		config.Routing.Defaults.Provider = provider
-	default:
+	} else {
 		appendNormalizedValueDiagnostic(diagnostics, "routing.defaults.provider",
 			fmt.Sprintf("provider %q unsupported; using %q", config.Routing.Defaults.Provider, defaultRoutingProvider),
 		)
