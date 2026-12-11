@@ -97,7 +97,9 @@ func TestReconcileFailedOrdersArchivesAndSummarizes(t *testing.T) {
 	}
 }
 
-func TestReconcileFailedOrdersSkipsScheduleOrder(t *testing.T) {
+// A failed schedule order is cleared, so a new pass can start, but it isn't work: the
+// scheduler gets no failure summary for it.
+func TestReconcileFailedOrdersClearsScheduleOrderWithoutASummary(t *testing.T) {
 	projectDir := t.TempDir()
 	runtimeDir := filepath.Join(projectDir, ".noodle")
 	if err := os.MkdirAll(filepath.Join(runtimeDir, "sessions"), 0o755); err != nil {
@@ -138,13 +140,12 @@ func TestReconcileFailedOrdersSkipsScheduleOrder(t *testing.T) {
 		t.Fatalf("reconcileFailedOrders: %v", err)
 	}
 
-	// Schedule order should not be archived.
 	updated, err := readOrders(ordersPath)
 	if err != nil {
 		t.Fatalf("read orders: %v", err)
 	}
-	if len(updated.Orders) != 1 {
-		t.Fatalf("expected 1 order remaining, got %d", len(updated.Orders))
+	if len(updated.Orders) != 0 {
+		t.Fatalf("expected the failed schedule order cleared, got %#v", updated.Orders)
 	}
 	if len(l.reconciledFailures) != 0 {
 		t.Fatalf("expected 0 reconciled failures, got %d", len(l.reconciledFailures))

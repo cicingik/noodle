@@ -264,7 +264,10 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 }
 
 // reconcileFailedOrders removes failed orders from orders.json and stores
-// summaries so the scheduler can decide whether to re-queue the work.
+// summaries so the scheduler can decide whether to re-queue the work. A failed
+// schedule order goes too, with no summary: dispatch never retries a failed
+// order, and while one is there no new schedule pass starts, so the loop would
+// never schedule again. A restart is the retry.
 func (l *Loop) reconcileFailedOrders() error {
 	orders, err := l.currentOrders()
 	if err != nil {
@@ -272,11 +275,13 @@ func (l *Loop) reconcileFailedOrders() error {
 	}
 
 	var failures []reconciledFailure
+	failedSchedule := false
 	for _, order := range orders.Orders {
 		if order.Status != OrderStatusFailed {
 			continue
 		}
 		if isScheduleOrder(order) {
+			failedSchedule = true
 			continue
 		}
 		f := reconciledFailure{
@@ -296,14 +301,14 @@ func (l *Loop) reconcileFailedOrders() error {
 		failures = append(failures, f)
 	}
 
-	if len(failures) == 0 {
+	if len(failures) == 0 && !failedSchedule {
 		return nil
 	}
 
 	if err := l.mutateOrdersState(func(orders *OrdersFile) (bool, error) {
 		kept := orders.Orders[:0]
 		for _, order := range orders.Orders {
-			if order.Status == OrderStatusFailed && !isScheduleOrder(order) {
+			if order.Status == OrderStatusFailed {
 				continue
 			}
 			kept = append(kept, order)

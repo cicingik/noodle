@@ -3,6 +3,8 @@ package loop
 import (
 	"context"
 	"fmt"
+	"github.com/poteto/noodle/adapter"
+	"github.com/poteto/noodle/mise"
 	"os"
 	"path/filepath"
 	"strings"
@@ -841,4 +843,51 @@ func TestMockRuntimeScaleBurstViaRuntimes(t *testing.T) {
 
 	current, _ := readOrders(ordersPath)
 	t.Fatalf("orders remaining after burst: %d", len(current.Orders))
+}
+
+// A scheduler run that failed, cancelled when the loop stopped or ended by a backend error,
+// leaves its schedule order failed. Dispatch never retries a failed order, so the failed
+// order must not count as the schedule order that stops a new pass: the loop would never
+// schedule again, whatever the backlog says.
+func TestAFailedScheduleOrderDoesNotStopTheNextPass(t *testing.T) {
+	projectDir := t.TempDir()
+	runtimeDir := filepath.Join(projectDir, ".noodle")
+	if err := os.MkdirAll(filepath.Join(runtimeDir, "sessions"), 0o755); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	ordersPath := filepath.Join(runtimeDir, "orders.json")
+	failed := OrdersFile{Orders: []Order{{
+		ID:     ScheduleTaskKey(),
+		Status: OrderStatusFailed,
+		Stages: []Stage{{TaskKey: ScheduleTaskKey(), Skill: "schedule", Provider: "claude", Status: StageStatusFailed}},
+	}}}
+	if err := writeOrdersAtomic(ordersPath, failed); err != nil {
+		t.Fatalf("write orders: %v", err)
+	}
+
+	rt := newMockRuntime()
+	l := New(projectDir, "noodle", config.DefaultConfig(), Dependencies{
+		Runtimes:   map[string]loopruntime.Runtime{"process": rt},
+		Worktree:   &fakeWorktree{},
+		Adapter:    &fakeAdapterRunner{},
+		Mise:       &fakeMise{brief: mise.Brief{Backlog: []adapter.BacklogItem{{ID: "49", Title: "approved item", Status: "open"}}}},
+		Monitor:    fakeMonitor{},
+		Registry:   testLoopRegistry(),
+		Now:        time.Now,
+		OrdersFile: ordersPath,
+	})
+	if err := l.loadOrdersState(); err != nil {
+		t.Fatalf("loadOrdersState: %v", err)
+	}
+	if err := l.reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	for range 2 {
+		if err := l.Cycle(context.Background()); err != nil {
+			t.Fatalf("cycle: %v", err)
+		}
+	}
+	if len(rt.calls) != 1 || rt.calls[0].Skill != "schedule" {
+		t.Fatalf("want one schedule pass for the approved item, calls=%#v", rt.calls)
+	}
 }
